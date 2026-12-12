@@ -80,7 +80,6 @@ class Session:
         #   To skip, mobile_number=&cancel=Sp%C3%A4ter+einrichten is POSTed to
         #   https://login.ekz.ch/auth/realms/myEKZ/login-actions/required-action?
         #     session_code=<alnum>&execution=ensu_mobile_number_config&client_id=cos-myekz-webapp&tab_id=<alnum>
-
         if 'ensu_mobile_number_config' in r.url:
             # Just get the form action and submit the cancellation to skip...
             soup = BeautifulSoup(r.text, 'html.parser')
@@ -127,6 +126,8 @@ class Session:
 
         Using this function makes the request more robust regarding session timeouts, as it
         transparently logs in again when encountering a redirect to the login form or an error."""
+        # Do not follow redirects, otherwise we can't detect the login
+        kwargs['allow_redirects'] = False
         response = func(*args, **kwargs)
         if response.status_code == 302 and 'login' in response.headers.get('Location', ''):
             self._perform_login()
