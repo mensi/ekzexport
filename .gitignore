@@ -12,3 +12,10 @@ venv*
 
 # IDE files
 .idea
+
+# Test & tool caches
+.pytest_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
