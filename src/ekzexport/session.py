@@ -13,8 +13,10 @@ from .apitypes import (
     LegDetails,
     LegHeader,
 )
+from .exceptions import AuthenticationError, MaintenanceError
 
 DEFAULT_BASE_URL = "https://my.ekz.ch"
+DEFAULT_TIMEOUT = 90.0
 HTML_HEADERS = {"Accept": "text/html,application/xhtml+xml,application/xml"}
 JSON_HEADERS = {"Accept": "application/json, text/plain, */*"}
 
@@ -22,7 +24,7 @@ JSON_HEADERS = {"Accept": "application/json, text/plain, */*"}
 def _get_form_action(form: Tag) -> str:
     action = form.get("action")
     if not isinstance(action, str) or not action:
-        raise Exception("Form action attribute missing or invalid")
+        raise AuthenticationError("Form action attribute missing or invalid")
     return action
 
 
@@ -36,8 +38,10 @@ class Session:
         token: str = "",
         login_immediately: bool = False,
         base_url: str = DEFAULT_BASE_URL,
+        timeout: float = DEFAULT_TIMEOUT,
     ):
         self._base_url = base_url
+        self._timeout = timeout
         self._session = requests.Session()
         self._session.headers.update({"User-Agent": "ekzexport"})
         self._username = username
@@ -54,13 +58,17 @@ class Session:
         return self
 
     def __exit__(self, exc_type, exc_val, exc_tb):
-        if self._logged_in:
-            r = self._session.post(
-                f"{self._base_url}/logout",
-                headers=HTML_HEADERS,
-                data={"_csrf": self.get_csrf_token()},
-            )
-            r.raise_for_status()
+        try:
+            if self._logged_in:
+                r = self._session.post(
+                    f"{self._base_url}/logout",
+                    headers=HTML_HEADERS,
+                    data={"_csrf": self.get_csrf_token()},
+                    timeout=self._timeout,
+                )
+                r.raise_for_status()
+        finally:
+            self._session.close()
 
     def _ensure_logged_in(self):
         if self._logged_in:
@@ -75,7 +83,7 @@ class Session:
         # /startseite appears to be really slow for some accounts, so that is not a good choice.
         # /verbrauch used to be what we used but for pure LEG managers without a metering point that returns 403
         # so /nutzerdaten it is, even if we don't actually care about the user data.
-        r = self._session.get(f"{self._base_url}/nutzerdaten/", headers=HTML_HEADERS)
+        r = self._session.get(f"{self._base_url}/nutzerdaten/", headers=HTML_HEADERS, timeout=self._timeout)
         r.raise_for_status()
 
         # Find the login form and get the action URL, so we can submit credentials.
@@ -83,11 +91,15 @@ class Session:
         loginform = soup.select("form[id=kc-form-login]")
         if not loginform:
             if "Es tut uns leid" in r.text or "Systemunterbruch" in r.text:
-                raise Exception("myEKZ appears to be offline for maintenance")
-            raise Exception("Login form not found on page")
+                raise MaintenanceError("myEKZ appears to be offline for maintenance")
+            raise AuthenticationError("Login form not found on page")
         authurl = _get_form_action(loginform[0])
 
-        r = self._session.post(authurl, data={"username": self._username, "password": self._password})
+        r = self._session.post(
+            authurl,
+            data={"username": self._username, "password": self._password},
+            timeout=self._timeout,
+        )
         r.raise_for_status()
 
         # There are a few options what can happen at this point:
@@ -103,11 +115,15 @@ class Session:
             soup = BeautifulSoup(r.text, "html.parser")
             mobileform = soup.select("form")
             if not mobileform:
-                raise Exception("Didn't find mobile phone number entry on: " + r.url)
+                raise AuthenticationError("Didn't find mobile phone number entry on: " + r.url)
             mobileurl = _get_form_action(mobileform[0])
             if "ensu_mobile_number_config" not in mobileurl:
-                raise Exception("Unexpected mobile phone number entry URL: " + mobileurl)
-            r = self._session.post(mobileurl, data={"mobile_number": "", "cancel": "Später einrichten"})
+                raise AuthenticationError("Unexpected mobile phone number entry URL: " + mobileurl)
+            r = self._session.post(
+                mobileurl,
+                data={"mobile_number": "", "cancel": "Später einrichten"},
+                timeout=self._timeout,
+            )
             r.raise_for_status()
 
         elif "auth/realms/myEKZ/login-actions/authenticate" in r.url:
@@ -119,22 +135,26 @@ class Session:
             if smsform:
                 authurl = _get_form_action(smsform[0])
                 code = input("Enter 2FA code (wait for SMS): ")
-                r = self._session.post(authurl, data={"code": code})
+                r = self._session.post(authurl, data={"code": code}, timeout=self._timeout)
                 r.raise_for_status()
             elif otpform:
                 if not self._token:
-                    raise Exception("OTP is enabled but no token was provided")
+                    raise AuthenticationError("OTP is enabled but no token was provided")
                 authurl = _get_form_action(otpform[0])
-                r = self._session.post(authurl, data={"otp": pyotp.TOTP(self._token).now()})
+                r = self._session.post(
+                    authurl,
+                    data={"otp": pyotp.TOTP(self._token).now()},
+                    timeout=self._timeout,
+                )
                 r.raise_for_status()
             elif "Es tut uns leid" in r.text or "Systemunterbruch" in r.text:
-                raise Exception("myEKZ appears to be offline for maintenance")
+                raise MaintenanceError("myEKZ appears to be offline for maintenance")
             else:
-                raise Exception("myEKZ auth expects something we can't handle.")
+                raise AuthenticationError("myEKZ auth expects something we can't handle.")
 
         # Finally, if we're successfully logged in, we should be back at the original URL we requested
         if r.url != f"{self._base_url}/nutzerdaten/":
-            raise Exception(f"Unable to login. Ended up at {r.url} instead of {self._base_url}/nutzerdaten/")
+            raise AuthenticationError(f"Unable to login. Ended up at {r.url} instead of {self._base_url}/nutzerdaten/")
 
         self._logged_in = True
         self._last_successful_login = datetime.now()
@@ -146,6 +166,7 @@ class Session:
         transparently logs in again when encountering a redirect to the login form or an error."""
         # Do not follow redirects, otherwise we can't detect the login
         kwargs["allow_redirects"] = False
+        kwargs.setdefault("timeout", self._timeout)
         response = func(*args, **kwargs)
         if response.status_code == 302 and "login" in response.headers.get("Location", ""):
             self._perform_login()

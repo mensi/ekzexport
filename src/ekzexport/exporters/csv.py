@@ -50,9 +50,17 @@ def write_csv(filename: str, data: list[Datapoint]):
 
         for dp in data:
             time = dp["time"].astimezone(ZRH_TZ).strftime("%d.%m.%Y %H:%M")  # CSV always contains local time.
-            ht = str(dp["ht"]) if dp.get("ht") else ""
-            nt = str(dp["nt"]) if dp.get("nt") else ""
+            ht = str(dp["ht"]) if dp["ht"] is not None else ""
+            nt = str(dp["nt"]) if dp["nt"] is not None else ""
             f.write(f"{time};{ht};{nt}\n")
+
+
+def merge_datapoints(existing: list[Datapoint], new: list[Datapoint]) -> list[Datapoint]:
+    """Merge new datapoints into existing ones, overwriting matching timestamps in chronological order."""
+    merged: dict[float, Datapoint] = {dp["time"].timestamp(): dp for dp in existing}
+    for dp in new:
+        merged[dp["time"].timestamp()] = dp
+    return [merged[ts] for ts in sorted(merged)]
 
 
 @click.command("csv")
@@ -108,23 +116,6 @@ def cli(session: Session, installation: Installation, data: DataSelection, filen
         click.echo("No new valid datapoints found", err=True)
         return
 
-    # The new points have to be merged back with the existing ones in sequence
-    result = []
     new: list[Datapoint] = sorted(new_datapoints.values(), key=lambda x: x["time"].timestamp())
-    i = 0
-    for dp in datapoints:
-        if i >= len(new) or dp["time"].timestamp() < new[i]["time"].timestamp():
-            result.append(dp)  # Keep old datapoint since it's older or we don't have any new ones anymore
-        elif dp["time"].timestamp() == new[i]["time"].timestamp():
-            result.append(new[i])  # Overwrite old datapoint with fresh values
-            i += 1
-        else:
-            while i < len(new) and dp["time"].timestamp() > new[i]["time"].timestamp():
-                result.append(new[i])  # New datapoint is before the existing one
-                i += 1
-    # We could still have unconsumed new datapoints
-    while i < len(new):
-        result.append(new[i])
-        i += 1
-
+    result = merge_datapoints(datapoints, new)
     write_csv(filename, result)

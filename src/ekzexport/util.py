@@ -48,7 +48,7 @@ def normalize_ranges(ranges: list[DayRange]) -> list[DayRange]:
     current_range = DayRange(ranges[0].start, ranges[0].end)
     for r in ranges[1:]:
         if current_range.end + datetime.timedelta(days=1) >= r.start:
-            current_range.end = r.end
+            current_range.end = max(current_range.end, r.end)
         else:
             result.append(current_range)
             current_range = DayRange(r.start, r.end)
