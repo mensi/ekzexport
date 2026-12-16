@@ -26,9 +26,8 @@ def format_api_date(dt: datetime.date) -> str:
 
 
 def parse_api_timestamp(timestamp: int) -> datetime.datetime:
-    """Parse timestamp from API."""
-    # TODO: verify UTC vs Zurich timezone semantics against live EKZ API around DST transitions
-    return datetime.datetime.strptime(str(timestamp), "%Y%m%d%H%M%S")
+    """Parse UTC timestamp from API."""
+    return datetime.datetime.strptime(str(timestamp), "%Y%m%d%H%M%S").replace(tzinfo=UTC_TZ)
 
 
 def convert_zrh_datetime_sequence[Input, Output](

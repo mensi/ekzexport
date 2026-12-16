@@ -1,6 +1,7 @@
 import datetime
 
 from ekzexport.timeutil import (
+    UTC_TZ,
     ZRH_TZ,
     convert_zrh_datetime_sequence,
     format_api_date,
@@ -24,12 +25,24 @@ def test_format_api_date():
     assert format_api_date(datetime.date(2024, 4, 1)) == "2024-04-01"
 
 
-def test_parse_api_timestamp_characterization():
-    # Characterization test: parse_api_timestamp currently returns a naive datetime
-    # pending verification against live EKZ API responses around DST transitions.
+def test_parse_api_timestamp_utc_and_dst():
     dt = parse_api_timestamp(20240401123000)
-    assert dt == datetime.datetime(2024, 4, 1, 12, 30, 0)
-    assert dt.tzinfo is None
+    assert dt == datetime.datetime(2024, 4, 1, 12, 30, 0, tzinfo=UTC_TZ)
+    assert dt.tzinfo == UTC_TZ
+
+    # Spring forward (2026-03-29): 01:45 CET -> 03:00 CEST
+    before_spring = parse_api_timestamp(20260329004500).astimezone(ZRH_TZ)
+    after_spring = parse_api_timestamp(20260329010000).astimezone(ZRH_TZ)
+    assert (before_spring.hour, before_spring.minute) == (1, 45)
+    assert (after_spring.hour, after_spring.minute) == (3, 0)
+
+    # Autumn fall-back (2026-10-25): 02:00 CEST (fold=0) -> 02:00 CET (fold=1) -> 03:00 CET
+    first_two = parse_api_timestamp(20261025000000).astimezone(ZRH_TZ)
+    second_two = parse_api_timestamp(20261025010000).astimezone(ZRH_TZ)
+    three = parse_api_timestamp(20261025020000).astimezone(ZRH_TZ)
+    assert (first_two.hour, first_two.minute, first_two.fold) == (2, 0, 0)
+    assert (second_two.hour, second_two.minute, second_two.fold) == (2, 0, 1)
+    assert (three.hour, three.minute, three.fold) == (3, 0, 0)
 
 
 def test_convert_zrh_datetime_sequence():
