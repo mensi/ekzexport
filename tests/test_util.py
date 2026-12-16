@@ -1,5 +1,8 @@
-from ekzexport.timeutil import parse_zrh_day
-from ekzexport.util import DayRange, DayRangeSet
+import datetime
+from unittest.mock import MagicMock
+
+from ekzexport.timeutil import format_api_date, parse_zrh_day
+from ekzexport.util import DataSelection, DayRange, DayRangeSet, normalize_ranges
 
 
 def _r(r: str) -> DayRange:
@@ -182,3 +185,76 @@ def test_large_intersection():
     intersection = DayRangeSet([range1, range2]).intersect(DayRangeSet([range3]))
     assert intersection.ranges == [range3]
     assert list(intersection.get_covering_weeks()) == [_r("2019-12-30 2020-01-05"), _r("2020-01-06 2020-01-12")]
+
+
+def test_normalize_ranges_preserves_contained_range_end():
+    outer = _r("2000-01-04 2000-01-08")
+    inner = _r("2000-01-05 2000-01-06")
+    assert normalize_ranges([outer, inner]) == [outer]
+    assert DayRangeSet([inner, outer]).ranges == [outer]
+
+
+def test_dayrange_append_consecutive_and_eq():
+    r = _r("2024-01-01 2024-01-03")
+    assert r.append_consecutive(datetime.date(2024, 1, 2)) is True
+    assert r == _r("2024-01-01 2024-01-03")
+    assert r.append_consecutive(datetime.date(2024, 1, 4)) is True
+    assert r == _r("2024-01-01 2024-01-04")
+    assert r.append_consecutive(datetime.date(2024, 1, 6)) is False
+    assert (r == "not-a-range") is False
+
+
+def test_dayrangeset_properties_and_get_days():
+    empty = DayRangeSet([])
+    assert empty.empty is True
+    assert empty.start is None
+    assert empty.end is None
+    assert list(empty.get_days()) == []
+
+    rs = DayRangeSet([_r("2024-01-01 2024-01-02"), _r("2024-01-05 2024-01-06")])
+    assert rs.empty is False
+    assert rs.start == datetime.date(2024, 1, 1)
+    assert rs.end == datetime.date(2024, 1, 6)
+    assert list(rs.get_days()) == [
+        datetime.date(2024, 1, 1),
+        datetime.date(2024, 1, 2),
+        datetime.date(2024, 1, 5),
+        datetime.date(2024, 1, 6),
+    ]
+
+
+def test_data_selection_auto_type_and_explicit_range():
+    mock_session = MagicMock()
+    mock_session.get_installation_data.return_value = {
+        "status": [
+            {"property": "VERB_TAG_EDM", "ab": "2023-01-01", "bis": "2024-01-01"},
+            {"property": "VERB_15MIN", "ab": "2024-01-01", "bis": "2024-02-01"},
+        ]
+    }
+
+    ds = DataSelection(mock_session, "456", None, None, None, limit=2)
+    assert ds.data_type == "PK_VERB_15MIN"
+    assert ds.property_key == "VERB_15MIN"
+    assert ds.earliest_day == "2024-01-01"
+    assert ds.latest_day == "2024-02-01"
+    assert ds.date_to == "2024-02-01"
+    assert ds.date_from == "2024-01-25"
+    assert ds.explicit_daterange is False
+    assert len(list(ds.requested_weeks())) == 2
+
+    explicit = DataSelection(mock_session, "456", "PK_VERB_TAG_EDM", "2024-01-01", "2024-01-05", limit=4)
+    assert explicit.explicit_daterange is True
+    assert list(explicit.requested_weeks()) == [_r("2024-01-01 2024-01-05")]
+
+
+def test_data_selection_fallback_type_and_recent_rounding():
+    mock_session = MagicMock()
+    yesterday = format_api_date(datetime.date.today() - datetime.timedelta(days=1))
+    today = format_api_date(datetime.date.today())
+    mock_session.get_installation_data.return_value = {
+        "status": [{"property": "VERB_TAG_EDM", "ab": "2023-01-01", "bis": yesterday}]
+    }
+
+    ds = DataSelection(mock_session, "456", None, None, None, limit=4)
+    assert ds.data_type == "PK_VERB_TAG_EDM"
+    assert ds.date_to == today
