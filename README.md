@@ -119,6 +119,7 @@ But the more interesting use-case is to export data. Available exporters are:
 
  - `csv` to sync data to a CSV file in the same format as myEKZ offers
  - `influxdb` to sync data to an InfluxDB 2.x server
+ - `json` to export raw API responses as JSON (to stdout or a file)
 
 The CLI's help command will provide further detail on the exporter-specific
 options, for example:

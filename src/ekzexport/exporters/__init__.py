@@ -1,3 +1,3 @@
-from . import csv, influxdb
+from . import csv, influxdb, json
 
-ALL_EXPORT_COMMANDS = [influxdb.cli, csv.cli]
+ALL_EXPORT_COMMANDS = [influxdb.cli, csv.cli, json.cli]
