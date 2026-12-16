@@ -1,4 +1,4 @@
-from typing import TypedDict, List, Optional
+from typing import TypedDict
 
 
 class Address(TypedDict):
@@ -14,6 +14,7 @@ class Address(TypedDict):
 
 class ISDContract(TypedDict):
     """Used for the contracts property in InstallationSelectionData."""
+
     gpart: str
     vkonto: str
     vertrag: str
@@ -21,20 +22,21 @@ class ISDContract(TypedDict):
     vstelle: str
     haus: str
     einzdat: str
-    auszdat: Optional[str]
+    auszdat: str | None
     sparte: str
 
 
 class ISDAnlage(TypedDict):
     """Used for the eanl property in InstallationSelectionData."""
+
     anlage: str
     sparte: str
     vstelle: str
     anlart: str
     spebene: str
-    zzenergietraeger: Optional[str]
-    zzevgstat: Optional[str]
-    zzevganlage: Optional[str]
+    zzenergietraeger: str | None
+    zzevgstat: str | None
+    zzevganlage: str | None
     eanlhTariftyp: str
     eanlhAbleinh: str
 
@@ -59,10 +61,10 @@ class ISDFkkVkp(TypedDict):
     gpart: str
     opbuk: str
     stdbk: str
-    abrwe: Optional[str]
-    abwra: Optional[str]
-    abwma: Optional[str]
-    ebvty: Optional[str]
+    abrwe: str | None
+    abwra: str | None
+    abwma: str | None
+    ebvty: str | None
     abvty: str
     ezawe: str
     azawe: str
@@ -74,11 +76,12 @@ class ISDFkkVkp(TypedDict):
 
 class InstallationSelectionData(TypedDict):
     """Return schema for /consumption-view/v1/installation-selection-data?installationVariant=CONSUMPTION"""
-    contracts: List[ISDContract]
-    eanl: List[ISDAnlage]
-    evbs: List[ISDStelle]
-    fkkvkp: List[ISDFkkVkp]
-    commonData: Optional[str]
+
+    contracts: list[ISDContract]
+    eanl: list[ISDAnlage]
+    evbs: list[ISDStelle]
+    fkkvkp: list[ISDFkkVkp]
+    commonData: str | None
 
 
 class IDProperty(TypedDict):
@@ -89,7 +92,8 @@ class IDProperty(TypedDict):
 
 class InstallationData(TypedDict):
     """Return schema for /consumption-view/v1/installation-data?installationId=..."""
-    status: List[IDProperty]
+
+    status: list[IDProperty]
 
 
 class Value(TypedDict):
@@ -102,22 +106,23 @@ class Value(TypedDict):
 
 class Series(TypedDict):
     level: str
-    energyType: Optional[str]
-    sourceType: Optional[str]
+    energyType: str | None
+    sourceType: str | None
     tariffType: str
     ab: str
     bis: str
-    values: List[Value]
+    values: list[Value]
 
 
 class ConsumptionData(TypedDict):
     """Return schema for /consumption-view/v1/consumption-data?installationId=..."""
-    series: Optional[Series]
-    seriesHt: Optional[Series]
-    seriesNetz: Optional[Series]
-    seriesNetzHt: Optional[Series]
-    seriesNetzHt: Optional[Series]
-    seriesNt: Optional[Series]
+
+    series: Series | None
+    seriesHt: Series | None
+    seriesNetz: Series | None
+    seriesNetzHt: Series | None
+    seriesNetzNt: Series | None
+    seriesNt: Series | None
 
 
 class LegManager(TypedDict):
@@ -129,35 +134,36 @@ class LegManager(TypedDict):
 
 
 class LegZone(TypedDict):
-    zoneId: Optional[str]
-    name: Optional[str]
-    gemeindeName: Optional[str]
-    unterwerk: Optional[str]
-    uwName: Optional[str]
-    uwGemeinde: Optional[str]
+    zoneId: str | None
+    name: str | None
+    gemeindeName: str | None
+    unterwerk: str | None
+    uwName: str | None
+    uwGemeinde: str | None
 
 
 class LegStatus(TypedDict):
-    statusId: str    # ANGELEGT, QUALIFIZIERT, ...
+    statusId: str  # ANGELEGT, QUALIFIZIERT, ...
     statusDate: str  # YYYY-MM-DD
 
 
 class LegHeader(TypedDict):
-    legId: str                             # The long LEG ID used in other API calls
-    descriptiveId: str                     # A shorter (numeric, leading zeros) ID
-    description: str                       # User-defined name
+    legId: str  # The long LEG ID used in other API calls
+    descriptiveId: str  # A shorter (numeric, leading zeros) ID
+    description: str  # User-defined name
     manager: LegManager
-    zone: LegZone                          # Does not always appear to be populated
-    gridLevel: str                         # Numeric grid level
-    expectedActivationDate: Optional[str]  # YYYY-MM-DD
-    expectedInactivationDate: Optional[str]
-    expectedDissolutionDate: Optional[str]
-    legStatus: List[LegStatus]
+    zone: LegZone  # Does not always appear to be populated
+    gridLevel: str  # Numeric grid level
+    expectedActivationDate: str | None  # YYYY-MM-DD
+    expectedInactivationDate: str | None
+    expectedDissolutionDate: str | None
+    legStatus: list[LegStatus]
 
 
 class LegHeaders(TypedDict):
     """Return schema for /leg-manager-dashboard/v1/leg-headers"""
-    legHeaders: List[LegHeader]
+
+    legHeaders: list[LegHeader]
 
 
 class LegKpi(TypedDict):
@@ -187,11 +193,11 @@ class LegMeteringPointOrt(TypedDict):
     anlage: str
     anlageart: str
     locationStreet: str
-    locationHousenumber: Optional[str]
-    locationHousenumber2: Optional[str]
-    locationPostal: Optional[str]
-    locationCity: Optional[str]
-    locationCountry: Optional[str]  # CH
+    locationHousenumber: str | None
+    locationHousenumber2: str | None
+    locationPostal: str | None
+    locationCity: str | None
+    locationCountry: str | None  # CH
 
 
 class LegMeteringPoint(TypedDict):
@@ -208,7 +214,7 @@ class LegMeteringPointStatus(TypedDict):
     participantStatus: str
     participantStatusDate: str
     progAktivierungsDatum: str
-    progDeaktivierungsDatum: Optional[str]
+    progDeaktivierungsDatum: str | None
 
 
 class LegInvitation(TypedDict):
@@ -216,29 +222,29 @@ class LegInvitation(TypedDict):
     legId: str
     email: str
     createdAt: str
-    expiredAt: Optional[str]
-    revokedAt: Optional[str]
-    redeemedAt: Optional[str]
-    declinedAt: Optional[str]
+    expiredAt: str | None
+    revokedAt: str | None
+    redeemedAt: str | None
+    declinedAt: str | None
     gpart: str  # Ultra long hex ID
 
 
 class NamePerson(TypedDict):
     titleKey: str
     titleText: str
-    firstNamePerson1: Optional[str]
-    lastNamePerson1: Optional[str]
-    firstNamePerson2: Optional[str]
-    lastNamePerson2: Optional[str]
-    birthdate: Optional[str]
+    firstNamePerson1: str | None
+    lastNamePerson1: str | None
+    firstNamePerson2: str | None
+    lastNamePerson2: str | None
+    birthdate: str | None
     secondPerson: bool
 
 
 class NameOrganization(TypedDict):
-    name1: Optional[str]
-    name2: Optional[str]
-    name3: Optional[str]
-    name4: Optional[str]
+    name1: str | None
+    name2: str | None
+    name3: str | None
+    name4: str | None
 
 
 class Name(TypedDict):
@@ -250,10 +256,10 @@ class Name(TypedDict):
 
 
 class CommunicationData(TypedDict):
-    email: Optional[str]
-    phone: Optional[str]
-    fax: Optional[str]
-    mobile: Optional[str]
+    email: str | None
+    phone: str | None
+    fax: str | None
+    mobile: str | None
 
 
 class GpartData(TypedDict):
@@ -261,7 +267,7 @@ class GpartData(TypedDict):
     name: Name
     type: str  # PERSON, ...
     communicationData: CommunicationData
-    address: Optional[str]  # ???
+    address: str | None  # ???
 
 
 class LegTimelimits(TypedDict):
@@ -275,15 +281,16 @@ class LegDetails(TypedDict):
     legId: str  # The long LEG ID
     kpi: LegKpi  # Some key numbers for the LEG
     basisInfo: LegHeader
-    meteringPointList: List[LegMeteringPoint]
-    meteringPointStatusList: List[LegMeteringPointStatus]
-    managerMeteringPointList: List[LegMeteringPoint]  # ???
-    managerMeteringPointStatusList: List[LegMeteringPointStatus]  # ???
-    invitations: List[LegInvitation]
-    gpartCommonData: List[GpartData]
+    meteringPointList: list[LegMeteringPoint]
+    meteringPointStatusList: list[LegMeteringPointStatus]
+    managerMeteringPointList: list[LegMeteringPoint]  # ???
+    managerMeteringPointStatusList: list[LegMeteringPointStatus]  # ???
+    invitations: list[LegInvitation]
+    gpartCommonData: list[GpartData]
     timeLimits: LegTimelimits
 
 
 class LegDetailsResponse(TypedDict):
     """Return schema for /leg-manager-dashboard/v1/leg-details"""
+
     legDetails: LegDetails

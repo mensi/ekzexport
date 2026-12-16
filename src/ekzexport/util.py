@@ -1,18 +1,20 @@
+from __future__ import annotations
+
+import datetime
 import itertools
+from collections.abc import Iterable, Iterator
+from functools import cached_property
 
 import click
-import datetime
 
-from functools import cached_property
-from typing import Optional, List, Dict, Iterable
-
-from .session import Session
 from .apitypes import IDProperty
-from .timeutil import parse_zrh_day, format_api_date
+from .session import Session
+from .timeutil import format_api_date, parse_zrh_day
 
 
 class DayRange:
     """A range of days, including both start and end dates."""
+
     def __init__(self, start: datetime.date, end: datetime.date):
         assert isinstance(start, datetime.date)
         assert isinstance(end, datetime.date)
@@ -28,14 +30,16 @@ class DayRange:
             return True
         return False
 
-    def __eq__(self, other):
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, DayRange):
+            return NotImplemented
         return self.start == other.start and self.end == other.end
 
-    def __repr__(self):
-        return f"DayRange({repr(self.start)}, {repr(self.end)})"
+    def __repr__(self) -> str:
+        return f"DayRange({self.start!r}, {self.end!r})"
 
 
-def normalize_ranges(ranges: List[DayRange]) -> List[DayRange]:
+def normalize_ranges(ranges: list[DayRange]) -> list[DayRange]:
     """Merges overlapping and consecutive ranges into a single range."""
     if not ranges:
         return ranges
@@ -57,18 +61,18 @@ class DayRangeSet:
         self.ranges = normalize_ranges(sorted(ranges, key=lambda r: r.start))
 
     @property
-    def empty(self):
+    def empty(self) -> bool:
         return not self.ranges
 
     @property
-    def start(self):
+    def start(self) -> datetime.date | None:
         return self.ranges[0].start if not self.empty else None
 
     @property
-    def end(self):
+    def end(self) -> datetime.date | None:
         return self.ranges[-1].end if not self.empty else None
 
-    def get_days(self):
+    def get_days(self) -> Iterator[datetime.date]:
         """Iterate over every day in the included ranges in increasing order."""
         cur = datetime.date(1900, 1, 1)
         for r in self.ranges:
@@ -79,7 +83,7 @@ class DayRangeSet:
                 yield cur
                 cur += datetime.timedelta(days=1)
 
-    def get_covering_weeks(self):
+    def get_covering_weeks(self) -> Iterator[DayRange]:
         """Get DayRanges from Monday to Sunday to cover all days in all ranges."""
         prev_monday = datetime.date(1900, 1, 1)
         for r in self.ranges:
@@ -99,7 +103,7 @@ class DayRangeSet:
                 if sunday >= r.end:
                     break
 
-    def intersect(self, other: 'DayRangeSet') -> 'DayRangeSet':
+    def intersect(self, other: DayRangeSet) -> DayRangeSet:
         """Return a DateRangeSet that contains only days present in both sets."""
         ranges = []
         i, j = 0, 0
@@ -123,7 +127,7 @@ class DayRangeSet:
                     j += 1
         return DayRangeSet(ranges)
 
-    def subtract(self, other: 'DayRangeSet') -> 'DayRangeSet':
+    def subtract(self, other: DayRangeSet) -> DayRangeSet:
         """Return a DateRangeSet that contains only days present in this set but not other."""
         ranges = []
         i, j = 0, 0
@@ -151,12 +155,13 @@ class DayRangeSet:
         ranges.extend(self.ranges[i:])
         return DayRangeSet(ranges)
 
-    def __repr__(self):
-        return f'DayRangeSet({repr(self.ranges)})'
+    def __repr__(self) -> str:
+        return f"DayRangeSet({self.ranges!r})"
 
 
 class Installation:
     """CLI context for tracking the selected installation."""
+
     id: str
 
     def __init__(self, installation_id: str):
@@ -165,15 +170,23 @@ class Installation:
 
 class DataSelection:
     """CLI context for tracking the time-range of interest and available data."""
+
     _session: Session
     _installation_id: str
-    _data_type: Optional[str]
-    _date_from: Optional[str]
-    _date_to: Optional[str]
+    _data_type: str | None
+    _date_from: str | None
+    _date_to: str | None
     limit: int
 
-    def __init__(self, session: Session, installation_id: str, data_type: Optional[str],
-                 date_from: Optional[str], date_to: Optional[str], limit: int):
+    def __init__(
+        self,
+        session: Session,
+        installation_id: str,
+        data_type: str | None,
+        date_from: str | None,
+        date_to: str | None,
+        limit: int,
+    ):
         self._session = session
         self._installation_id = installation_id
         self._data_type = data_type
@@ -182,28 +195,27 @@ class DataSelection:
         self.limit = limit
 
     @cached_property
-    def _properties(self) -> List[IDProperty]:
-        return self._session.get_installation_data(self._installation_id)['status']
+    def _properties(self) -> list[IDProperty]:
+        return self._session.get_installation_data(self._installation_id)["status"]
 
     @cached_property
-    def _mapped_properties(self) -> Dict[str, IDProperty]:
-        return {x['property']: x for x in self._properties}
+    def _mapped_properties(self) -> dict[str, IDProperty]:
+        return {x["property"]: x for x in self._properties}
 
     @cached_property
-    def data_type(self):
+    def data_type(self) -> str:
         if self._data_type:
             return self._data_type
 
-        if 'VERB_15MIN' in self._mapped_properties:
-            return 'PK_VERB_15MIN'
-        else:
-            return 'PK_VERB_TAG_EDM'
+        if "VERB_15MIN" in self._mapped_properties:
+            return "PK_VERB_15MIN"
+        return "PK_VERB_TAG_EDM"
 
     @cached_property
     def property_key(self) -> str:
         # The type used in the API and the property key seem to differ by a PK_ prefix...
         pkey = self.data_type
-        if pkey.startswith('PK_'):
+        if pkey.startswith("PK_"):
             pkey = pkey[3:]
         return pkey
 
@@ -212,7 +224,7 @@ class DataSelection:
         if self._date_to:
             return self._date_to
 
-        api_data_to = self._mapped_properties.get(self.property_key, {}).get('bis')
+        api_data_to = self._mapped_properties.get(self.property_key, {}).get("bis")
         if not api_data_to:
             return format_api_date(datetime.date.today())
 
@@ -233,12 +245,12 @@ class DataSelection:
         return self._date_from is not None or self._date_to is not None
 
     @cached_property
-    def earliest_day(self) -> str:
-        return self._mapped_properties[self.property_key]['ab'] or None
+    def earliest_day(self) -> str | None:
+        return self._mapped_properties[self.property_key]["ab"] or None
 
     @cached_property
-    def latest_day(self) -> str:
-        return self._mapped_properties[self.property_key]['bis'] or None
+    def latest_day(self) -> str | None:
+        return self._mapped_properties[self.property_key]["bis"] or None
 
     @cached_property
     def available_ranges(self) -> DayRangeSet:
@@ -246,8 +258,13 @@ class DataSelection:
 
         These do not have to be continuous, there can for example be gaps in the 15min data depending
         on when it was activated. It also seems possible for newer data to already exist."""
-        return DayRangeSet([DayRange(parse_zrh_day(x['ab']), parse_zrh_day(x['bis'])) for
-                            x in self._properties if x['property'] == self.property_key])
+        return DayRangeSet(
+            [
+                DayRange(parse_zrh_day(x["ab"]), parse_zrh_day(x["bis"]))
+                for x in self._properties
+                if x["property"] == self.property_key
+            ]
+        )
 
     @cached_property
     def requested_ranges(self) -> DayRangeSet:
@@ -256,22 +273,28 @@ class DataSelection:
             return DayRangeSet([DayRange(parse_zrh_day(self.date_from), parse_zrh_day(self.date_to))])
 
         result = self.available_ranges
-        if result.ranges:
-            result = DayRangeSet(result.ranges +
-                                 # Make sure the corrections in date_to are also applied here.
-                                 [DayRange(result.end, parse_zrh_day(self.date_to))])
+        if result.ranges and result.end is not None:
+            result = DayRangeSet(
+                result.ranges
+                +
+                # Make sure the corrections in date_to are also applied here.
+                [DayRange(result.end, parse_zrh_day(self.date_to))]
+            )
         return result
 
     def requested_weeks(self) -> Iterable[DayRange]:
         """Convenience wrapper to iterate over the weeks in requested_ranges."""
-        if (len(self.requested_ranges.ranges) == 1 and
-                (self.requested_ranges.ranges[0].end - self.requested_ranges.ranges[0].start).days <= 7):
+        if (
+            len(self.requested_ranges.ranges) == 1
+            and (self.requested_ranges.ranges[0].end - self.requested_ranges.ranges[0].start).days <= 7
+        ):
             return [self.requested_ranges.ranges[0]]  # Requested a week or less, so just return that.
         return itertools.islice(self.requested_ranges.get_covering_weeks(), self.limit)
 
 
 class Leg:
     """CLI context for tracking the selected LEG."""
+
     id: str
 
     def __init__(self, leg_id: str):

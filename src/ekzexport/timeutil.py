@@ -1,26 +1,23 @@
 import datetime
-
-from typing import Iterable, Callable, TypeVar
+from collections.abc import Callable, Iterable, Iterator
 from zoneinfo import ZoneInfo
 
-ZRH_TZ = ZoneInfo(key='Europe/Zurich')
-UTC_TZ = ZoneInfo(key='UTC')
-Input = TypeVar('Input')
-Output = TypeVar('Output')
+ZRH_TZ = ZoneInfo(key="Europe/Zurich")
+UTC_TZ = ZoneInfo(key="UTC")
 
 
 def parse_zrh_day(day: str) -> datetime.date:
     """Convert a day string into a date.
 
     Accepts both ISO-style YYYY-MM-DD and Swiss-style DD.MM.YYYY formats."""
-    if '.' in day:
-        return datetime.datetime.strptime(day, '%d.%m.%Y').replace(tzinfo=ZRH_TZ).date()
-    return datetime.datetime.strptime(day, '%Y-%m-%d').replace(tzinfo=ZRH_TZ).date()
+    if "." in day:
+        return datetime.datetime.strptime(day, "%d.%m.%Y").replace(tzinfo=ZRH_TZ).date()
+    return datetime.datetime.strptime(day, "%Y-%m-%d").replace(tzinfo=ZRH_TZ).date()
 
 
 def parse_zrh_datetime(dt: str) -> datetime.datetime:
     """Convert Swiss-style DD.MM.YYYY HH:MM to datetime."""
-    return datetime.datetime.strptime(dt, '%d.%m.%Y %H:%M').replace(tzinfo=ZRH_TZ)
+    return datetime.datetime.strptime(dt, "%d.%m.%Y %H:%M").replace(tzinfo=ZRH_TZ)
 
 
 def format_api_date(dt: datetime.date) -> str:
@@ -29,12 +26,16 @@ def format_api_date(dt: datetime.date) -> str:
 
 
 def parse_api_timestamp(timestamp: int) -> datetime.datetime:
-    """Parse UTC timestamp from API."""
-    return datetime.datetime.strptime(str(timestamp), '%Y%m%d%H%M%S')
+    """Parse timestamp from API."""
+    # TODO: verify UTC vs Zurich timezone semantics against live EKZ API around DST transitions
+    return datetime.datetime.strptime(str(timestamp), "%Y%m%d%H%M%S")
 
 
-def convert_zrh_datetime_sequence(input: Iterable[Input], key: Callable[[Input], str],
-                                  output: Callable[[datetime.datetime, Input], Output]):
+def convert_zrh_datetime_sequence[Input, Output](
+    input: Iterable[Input],
+    key: Callable[[Input], str],
+    output: Callable[[datetime.datetime, Input], Output],
+) -> Iterator[Output]:
     """Given a some sequence, parse ZRH datetimes in DST-aware fashion and generate an output.
 
     Since the API uses dates at times in Zurich local time, during the transition to winter time, an hour
