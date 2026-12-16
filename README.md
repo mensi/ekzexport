@@ -7,10 +7,29 @@ file or InfluxDB.
 
 ## Installing
 
-Get it from PyPI:
+Get it from PyPI using `uv` or `pip`:
+
+```console
+$ uv tool install ekzexport
+```
+
+Or run it directly without installing:
+
+```console
+$ uvx ekzexport --help
+```
+
+Using `pip`:
 
 ```console
 $ python -m pip install ekzexport
+```
+
+If you want to export to InfluxDB, install the optional `influx` extra:
+
+```console
+$ uv tool install "ekzexport[influx]"
+$ python -m pip install "ekzexport[influx]"
 ```
 
 You can then use the `ekzexport` CLI.
@@ -162,3 +181,30 @@ $ ekzexport legs
 ```
 
 See help output for more LEG commands.
+
+## Development
+
+This project uses [uv](https://docs.astral.sh/uv/) for dependency management, building, linting, type checking, and testing:
+
+```console
+$ uv sync --all-extras
+$ uv run --all-extras ruff check
+$ uv run --all-extras ruff format --check
+$ uv run --all-extras ty check
+$ uv run --all-extras pytest --cov --cov-report=term-missing
+$ uv build
+```
+
+### Releasing
+
+PyPI releases are published automatically via GitHub Actions Trusted Publishing (OIDC) when a GitHub Release is published for a `vX.Y.Z` tag matching `pyproject.toml`:
+
+```console
+$ uv version --bump patch   # or minor / major
+$ git add pyproject.toml uv.lock
+$ git commit -m "Bump version"
+$ git tag vX.Y.Z
+$ git push && git push --tags
+```
+
+Then create a GitHub Release for `vX.Y.Z`.
