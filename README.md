@@ -2,8 +2,8 @@
 
 This is an exporter for EKZ data provided on the https://my.ekz.ch customer portal
 written in Python. It uses your credentials to login and then calls the EKZ API
-the website uses to directly export the data. Data can be synced either to a CSV 
-file or InfluxDB.
+the website uses to directly export the data. Data can be synced to a CSV file,
+InfluxDB, JSON, or a SQL database via SQLAlchemy.
 
 ## Installing
 
@@ -30,6 +30,23 @@ If you want to export to InfluxDB, install the optional `influx` extra:
 ```console
 $ uv tool install "ekzexport[influx]"
 $ python -m pip install "ekzexport[influx]"
+```
+
+If you want to export to a SQL database via SQLAlchemy (SQLite works out of the box),
+install the optional `sql` extra — or one of the driver convenience extras (`mariadb`,
+`mysql`, `postgres`):
+
+```console
+$ uv tool install "ekzexport[sql]"
+$ uv tool install "ekzexport[mariadb]"   # or mysql / postgres
+$ python -m pip install "ekzexport[sql]" # or mariadb / mysql / postgres
+```
+
+For any other SQLAlchemy-supported database, install its DBAPI driver alongside `ekzexport[sql]`:
+
+```console
+$ uv tool install --with <driver> "ekzexport[sql]"
+$ python -m pip install "ekzexport[sql]" <driver>
 ```
 
 You can then use the `ekzexport` CLI.
@@ -151,12 +168,22 @@ But the more interesting use-case is to export data. Available exporters are:
  - `csv` to sync data to a CSV file in the same format as myEKZ offers
  - `influxdb` to sync data to an InfluxDB 2.x server
  - `json` to export raw API responses as JSON (to stdout or a file)
+ - `sql` to sync data to any SQLAlchemy-supported SQL database
 
 The CLI's help command will provide further detail on the exporter-specific
 options, for example:
 
 ```console
 $ ekzexport installation 456 data export csv --help
+```
+
+For the `sql` exporter, pass `--create-table` on the first run to create the target
+table (without it, the export fails fast if the table is missing). To avoid putting
+database credentials on the command line, you can set `EKZEXPORT_SQL_URL`:
+
+```console
+$ export EKZEXPORT_SQL_URL="sqlite:///ekz.db"
+$ ekzexport installation 456 data export sql --create-table
 ```
 
 ## Running Exports Periodically

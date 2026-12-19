@@ -33,7 +33,7 @@ jobs:
         with:
           enable-cache: true
           python-version: ${{ matrix.python-version }}
-      - run: uv run --locked --no-extra influx pytest
+      - run: uv run --locked --exact pytest
       - run: uv run --locked --all-extras pytest --cov --cov-report=term-missing
 
   build:
