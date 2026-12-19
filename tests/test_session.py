@@ -149,6 +149,35 @@ def test_login_totp_2fa(mock_server: LoopbackServer):
     assert len(otp_post.form["otp"][0]) == 6
 
 
+def test_login_debug_logs_sanitized_forms(
+    mock_server: LoopbackServer,
+    caplog: pytest.LogCaptureFixture,
+):
+    auth_page = f"{mock_server.base_url}/auth/realms/myEKZ/login-actions/authenticate"
+    _add_login_flow(mock_server, post_login_location=auth_page)
+    mock_server.add_rule(
+        "GET",
+        "/auth/realms/myEKZ/login-actions/authenticate",
+        status=200,
+        html=(
+            '<form id="unknown" action="/x">'
+            '<input type="password" name="pw" value="topsecret">'
+            '<button name="go">Continue</button>'
+            "</form>"
+        ),
+    )
+
+    s = Session("testuser", "secret", base_url=mock_server.base_url)
+    with (
+        caplog.at_level("DEBUG", logger="ekzexport.session"),
+        pytest.raises(AuthenticationError, match="can't handle"),
+    ):
+        s._perform_login()
+
+    assert "Continue" in caplog.text
+    assert "topsecret" not in caplog.text
+
+
 def test_login_totp_without_token_raises(mock_server: LoopbackServer):
     auth_page = f"{mock_server.base_url}/auth/realms/myEKZ/login-actions/authenticate"
     _add_login_flow(mock_server, post_login_location=auth_page)

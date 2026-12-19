@@ -210,3 +210,13 @@ def test_cli_leg_commands(patched_session: LoopbackServer):
     )
     assert res_invites_send.exit_code == 0, res_invites_send.output
     assert "Invitations sent" in res_invites_send.output
+
+
+def test_cli_debug_flag(patched_session: LoopbackServer):
+    patched_session.add_rule(
+        "GET",
+        "/api/portal-services/leg-manager-dashboard/v1/leg-headers",
+        json_data={"legHeaders": []},
+    )
+    result = CliRunner().invoke(cli_mod.cli, ["--debug", "--user", "u", "--password", "p", "legs"])
+    assert result.exit_code == 0, result.output

@@ -1,6 +1,8 @@
+import logging
 from collections.abc import Sequence
 from datetime import datetime, timedelta
 from functools import cached_property
+from urllib.parse import urljoin
 
 import pyotp
 import requests
@@ -15,6 +17,8 @@ from .apitypes import (
 )
 from .exceptions import AuthenticationError, MaintenanceError
 
+logger = logging.getLogger(__name__)
+
 DEFAULT_BASE_URL = "https://my.ekz.ch"
 DEFAULT_TIMEOUT = 90.0
 HTML_HEADERS = {"Accept": "text/html,application/xhtml+xml,application/xml"}
@@ -26,6 +30,37 @@ def _get_form_action(form: Tag) -> str:
     if not isinstance(action, str) or not action:
         raise AuthenticationError("Form action attribute missing or invalid")
     return action
+
+
+def _summarize_forms(html: str) -> list[dict[str, object]]:
+    """Build a credential-safe summary of HTML forms for debug logging."""
+    soup = BeautifulSoup(html, "html.parser")
+    summaries: list[dict[str, object]] = []
+    for form in soup.select("form"):
+        fields: list[dict[str, object]] = []
+        for elem in form.select("input, button"):
+            field_type = elem.get("type")
+            entry: dict[str, object] = {
+                "tag": elem.name,
+                "type": field_type,
+                "name": elem.get("name"),
+            }
+            if field_type != "password" and elem.get("value") is not None:
+                entry["value"] = elem.get("value")
+            if elem.name == "button":
+                text = elem.get_text(strip=True)
+                if text:
+                    entry["text"] = text
+            fields.append(entry)
+        summaries.append(
+            {
+                "id": form.get("id"),
+                "action": form.get("action"),
+                "method": form.get("method"),
+                "fields": fields,
+            }
+        )
+    return summaries
 
 
 class Session:
@@ -93,7 +128,8 @@ class Session:
             if "Es tut uns leid" in r.text or "Systemunterbruch" in r.text:
                 raise MaintenanceError("myEKZ appears to be offline for maintenance")
             raise AuthenticationError("Login form not found on page")
-        authurl = _get_form_action(loginform[0])
+        authurl = urljoin(r.url, _get_form_action(loginform[0]))
+        logger.debug("Submitting credentials to %s", authurl)
 
         r = self._session.post(
             authurl,
@@ -110,15 +146,20 @@ class Session:
         #   To skip, mobile_number=&cancel=Sp%C3%A4ter+einrichten is POSTed to
         #   https://login.ekz.ch/auth/realms/myEKZ/login-actions/required-action?
         #     session_code=<alnum>&execution=ensu_mobile_number_config&client_id=cos-myekz-webapp&tab_id=<alnum>
+        target_url = f"{self._base_url}/nutzerdaten/"
+        if r.url != target_url:
+            logger.debug("Login step landed at %s (status=%s)", r.url, r.status_code)
+
         if "ensu_mobile_number_config" in r.url:
             # Just get the form action and submit the cancellation to skip...
             soup = BeautifulSoup(r.text, "html.parser")
             mobileform = soup.select("form")
             if not mobileform:
                 raise AuthenticationError("Didn't find mobile phone number entry on: " + r.url)
-            mobileurl = _get_form_action(mobileform[0])
+            mobileurl = urljoin(r.url, _get_form_action(mobileform[0]))
             if "ensu_mobile_number_config" not in mobileurl:
                 raise AuthenticationError("Unexpected mobile phone number entry URL: " + mobileurl)
+            logger.debug("Skipping mobile number config via POST to %s", mobileurl)
             r = self._session.post(
                 mobileurl,
                 data={"mobile_number": "", "cancel": "Später einrichten"},
@@ -133,14 +174,16 @@ class Session:
             smsform = soup.select("form[id=kc-sms-code-login-form]")
             otpform = soup.select("form[id=kc-otp-login-form]")
             if smsform:
-                authurl = _get_form_action(smsform[0])
+                authurl = urljoin(r.url, _get_form_action(smsform[0]))
+                logger.debug("Submitting SMS 2FA code to %s", authurl)
                 code = input("Enter 2FA code (wait for SMS): ")
                 r = self._session.post(authurl, data={"code": code}, timeout=self._timeout)
                 r.raise_for_status()
             elif otpform:
                 if not self._token:
                     raise AuthenticationError("OTP is enabled but no token was provided")
-                authurl = _get_form_action(otpform[0])
+                authurl = urljoin(r.url, _get_form_action(otpform[0]))
+                logger.debug("Submitting OTP 2FA code to %s", authurl)
                 r = self._session.post(
                     authurl,
                     data={"otp": pyotp.TOTP(self._token).now()},
@@ -150,11 +193,13 @@ class Session:
             elif "Es tut uns leid" in r.text or "Systemunterbruch" in r.text:
                 raise MaintenanceError("myEKZ appears to be offline for maintenance")
             else:
+                logger.debug("Unhandled auth page forms at %s: %s", r.url, _summarize_forms(r.text))
                 raise AuthenticationError("myEKZ auth expects something we can't handle.")
 
         # Finally, if we're successfully logged in, we should be back at the original URL we requested
-        if r.url != f"{self._base_url}/nutzerdaten/":
-            raise AuthenticationError(f"Unable to login. Ended up at {r.url} instead of {self._base_url}/nutzerdaten/")
+        if r.url != target_url:
+            logger.debug("Unhandled login page at %s (forms=%s)", r.url, _summarize_forms(r.text))
+            raise AuthenticationError(f"Unable to login. Ended up at {r.url} instead of {target_url}")
 
         self._logged_in = True
         self._last_successful_login = datetime.now()

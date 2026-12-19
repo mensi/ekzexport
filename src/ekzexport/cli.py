@@ -1,4 +1,5 @@
 import json
+import logging
 import os
 import os.path
 import traceback
@@ -24,12 +25,15 @@ class _TariffValue(Value):
 @click.option("--user", default=None, help="Username")
 @click.option("--password", default=None, help="Password")
 @click.option("--otp", default="", help="OTP Secret")
+@click.option("--debug", is_flag=True, default=False, help="Enable debug logging.")
 @click.pass_context
-def cli(ctx: click.Context, user: str | None, password: str | None, otp: str):
+def cli(ctx: click.Context, user: str | None, password: str | None, otp: str, debug: bool):
     """EKZ API client.
 
     The client only supports user/password login; 3rd party login providers are not supported.
     All dates are expected to be in Y-m-d notation, e.g. 2000-06-30."""
+    if debug:
+        logging.basicConfig(level=logging.DEBUG, format="%(levelname)s %(name)s: %(message)s")
     locations = [
         os.curdir,
         os.path.expanduser("~"),
