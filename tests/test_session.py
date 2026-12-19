@@ -410,3 +410,19 @@ def test_send_leg_invites(session: Session, mock_server: LoopbackServer):
         "body": "Hello!\nJoin our energy community",
     }
     assert post_req.json == expected_payload
+
+
+def test_generate_totp():
+    secret = pyotp.random_base32(length=32)
+    spaced_secret = " ".join(secret[i : i + 4] for i in range(0, len(secret), 4))
+
+    s = Session("u", "p", token=spaced_secret)
+    code, remaining = s.generate_totp(at_time=1700000000.0)
+    assert code == pyotp.TOTP(secret).at(1700000000)
+    assert remaining == 10
+
+    with pytest.raises(AuthenticationError, match="no token was provided"):
+        Session("u", "p", token="").generate_totp()
+
+    with pytest.raises(AuthenticationError, match="Invalid OTP secret"):
+        Session("u", "p", token="NOT_VALID!!!").generate_totp()

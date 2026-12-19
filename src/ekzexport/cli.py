@@ -11,6 +11,7 @@ from rich.console import Console
 from rich.table import Table
 
 from .apitypes import GpartData, LegMeteringPointStatus, Value
+from .exceptions import AuthenticationError
 from .exporters import ALL_EXPORT_COMMANDS
 from .session import Session
 from .timeutil import format_api_date
@@ -24,10 +25,10 @@ class _TariffValue(Value):
 @click.group()
 @click.option("--user", default=None, help="Username")
 @click.option("--password", default=None, help="Password")
-@click.option("--otp", default="", help="OTP Secret")
+@click.option("--otp", default=None, help="OTP Secret")
 @click.option("--debug", is_flag=True, default=False, help="Enable debug logging.")
 @click.pass_context
-def cli(ctx: click.Context, user: str | None, password: str | None, otp: str, debug: bool):
+def cli(ctx: click.Context, user: str | None, password: str | None, otp: str | None, debug: bool):
     """EKZ API client.
 
     The client only supports user/password login; 3rd party login providers are not supported.
@@ -41,16 +42,21 @@ def cli(ctx: click.Context, user: str | None, password: str | None, otp: str, de
         site_config_dir("ekzexport"),
     ]
 
-    if user is None or password is None:
+    if user is None or password is None or otp is None:
         for location in locations:
             try:
                 with open(os.path.join(location, "ekzexport.json")) as f:
                     config = json.load(f)
-                    user = config["user"]
-                    password = config["password"]
-                    otp = config.get("otp", "")
-                    break
-            except (OSError, json.JSONDecodeError, KeyError):
+                if not isinstance(config, dict):
+                    continue
+                if user is None:
+                    user = config.get("user")
+                if password is None:
+                    password = config.get("password")
+                if otp is None:
+                    otp = config.get("otp")
+                break
+            except (OSError, json.JSONDecodeError):
                 pass
 
     if user is None or password is None:
@@ -63,7 +69,19 @@ def cli(ctx: click.Context, user: str | None, password: str | None, otp: str, de
             click.echo("  " + os.path.join(location, "ekzexport.json"), err=True)
         raise click.UsageError("Missing username or password")
 
-    ctx.obj = ctx.with_resource(Session(user, password, otp))
+    ctx.obj = ctx.with_resource(Session(user, password, otp or ""))
+
+
+@cli.command("totp")
+@pass_session
+def totp_code(session: Session):
+    """Generate the current 6-digit TOTP code from the configured OTP secret."""
+    try:
+        code, remaining = session.generate_totp()
+    except AuthenticationError as e:
+        raise click.ClickException(str(e)) from e
+    click.echo(code)
+    click.echo(f"Valid for {remaining}s", err=True)
 
 
 @cli.command()

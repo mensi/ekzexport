@@ -1,4 +1,6 @@
+import binascii
 import logging
+import time
 from collections.abc import Sequence
 from datetime import datetime, timedelta
 from functools import cached_property
@@ -180,13 +182,12 @@ class Session:
                 r = self._session.post(authurl, data={"code": code}, timeout=self._timeout)
                 r.raise_for_status()
             elif otpform:
-                if not self._token:
-                    raise AuthenticationError("OTP is enabled but no token was provided")
+                code, _ = self.generate_totp()
                 authurl = urljoin(r.url, _get_form_action(otpform[0]))
                 logger.debug("Submitting OTP 2FA code to %s", authurl)
                 r = self._session.post(
                     authurl,
-                    data={"otp": pyotp.TOTP(self._token).now()},
+                    data={"otp": code},
                     timeout=self._timeout,
                 )
                 r.raise_for_status()
@@ -300,3 +301,16 @@ class Session:
                 "body": body,
             },
         )
+
+    def generate_totp(self, at_time: float | None = None) -> tuple[str, int]:
+        """Generate the current 6-digit TOTP code and remaining validity in seconds."""
+        if not self._token:
+            raise AuthenticationError("OTP is enabled but no token was provided")
+        now = time.time() if at_time is None else at_time
+        try:
+            totp = pyotp.TOTP(self._token)
+            code = totp.at(int(now))
+        except (binascii.Error, ValueError) as e:
+            raise AuthenticationError(f"Invalid OTP secret: {e}") from e
+        remaining = int(totp.interval - (now % totp.interval))
+        return code, remaining

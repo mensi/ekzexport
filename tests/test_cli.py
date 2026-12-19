@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 
+import pyotp
 import pytest
 from click.testing import CliRunner
 
@@ -220,3 +221,57 @@ def test_cli_debug_flag(patched_session: LoopbackServer):
     )
     result = CliRunner().invoke(cli_mod.cli, ["--debug", "--user", "u", "--password", "p", "legs"])
     assert result.exit_code == 0, result.output
+
+
+def test_cli_totp_from_flag_and_config(
+    patched_session: LoopbackServer,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr(cli_mod, "user_config_dir", lambda *_a, **_kw: str(tmp_path / "uconf"))
+    monkeypatch.setattr(cli_mod, "site_config_dir", lambda *_a, **_kw: str(tmp_path / "sconf"))
+    monkeypatch.setattr("ekzexport.session.time.time", lambda: 1700000000.0)
+
+    runner = CliRunner()
+    secret1 = pyotp.random_base32(length=32)
+    spaced_secret1 = " ".join(secret1[i : i + 4] for i in range(0, len(secret1), 4))
+    secret2 = pyotp.random_base32(length=32)
+
+    # All 3 CLI flags skip reading ekzexport.json (even if it contains invalid JSON)
+    # and never make HTTP requests.
+    (tmp_path / "ekzexport.json").write_text("{not valid json", encoding="utf-8")
+    res_all_flags = runner.invoke(cli_mod.cli, ["--user", "u", "--password", "p", "--otp", spaced_secret1, "totp"])
+    assert res_all_flags.exit_code == 0, res_all_flags.output
+    code1 = res_all_flags.stdout.strip()
+    assert len(code1) == 6 and code1.isdigit()
+    assert code1 == pyotp.TOTP(secret1).at(1700000000)
+    assert "Valid for 10s" in res_all_flags.stderr
+    assert patched_session.requests == []
+
+    # Invalid base32 secret fails cleanly
+    res_invalid = runner.invoke(cli_mod.cli, ["--user", "u", "--password", "p", "--otp", "NOT_VALID!!!", "totp"])
+    assert res_invalid.exit_code != 0
+    assert "Invalid OTP secret" in res_invalid.output
+
+    # Missing OTP secret fails cleanly when user/password are supplied and config has no otp
+    (tmp_path / "ekzexport.json").write_text(json.dumps({"user": "u", "password": "p"}), encoding="utf-8")
+    res_missing = runner.invoke(cli_mod.cli, ["--user", "u", "--password", "p", "totp"])
+    assert res_missing.exit_code != 0
+    assert "no token was provided" in res_missing.output
+
+    # Full config file works with no CLI flags
+    (tmp_path / "ekzexport.json").write_text(
+        json.dumps({"user": "u", "password": "p", "otp": secret2}),
+        encoding="utf-8",
+    )
+    res_cfg = runner.invoke(cli_mod.cli, ["totp"])
+    assert res_cfg.exit_code == 0, res_cfg.output
+    assert res_cfg.stdout.strip() == pyotp.TOTP(secret2).at(1700000000)
+
+    # CLI --otp merges with user/password from config and takes precedence over config otp
+    res_override = runner.invoke(cli_mod.cli, ["--otp", spaced_secret1, "totp"])
+    assert res_override.exit_code == 0, res_override.output
+    assert res_override.stdout.strip() == pyotp.TOTP(secret1).at(1700000000)
+    assert patched_session.requests == []
