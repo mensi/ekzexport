@@ -80,43 +80,13 @@ def test_login_missing_form_action_raises_authentication_error(mock_server: Loop
         s._perform_login()
 
 
-def test_login_skips_mobile_number_nag(mock_server: LoopbackServer):
+def test_login_mandatory_2fa_setup_raises_helpful_error(mock_server: LoopbackServer):
     nag_url = f"{mock_server.base_url}/auth/required-action?execution=ensu_mobile_number_config"
     _add_login_flow(mock_server, post_login_location=nag_url)
-    mock_server.add_rule(
-        "GET",
-        "/auth/required-action",
-        status=200,
-        html=f'<form action="{nag_url}"></form>',
-    )
-    mock_server.add_rule(
-        "POST",
-        "/auth/required-action",
-        status=302,
-        headers={"Location": f"{mock_server.base_url}/nutzerdaten/"},
-    )
-    mock_server.add_rule("GET", "/nutzerdaten/", status=200, html="<html>ok</html>")
+    mock_server.add_rule("GET", "/auth/required-action", status=200, html="<html>setup 2FA</html>")
 
     s = Session("testuser", "secret", base_url=mock_server.base_url)
-    s._perform_login()
-    assert s._logged_in is True
-
-    nag_post = next(r for r in mock_server.requests if r.method == "POST" and r.path == "/auth/required-action")
-    assert nag_post.form == {"mobile_number": [""], "cancel": ["Später einrichten"]}
-
-
-def test_login_mobile_nag_missing_form_and_bad_url(mock_server: LoopbackServer):
-    nag_url = f"{mock_server.base_url}/auth/required-action?execution=ensu_mobile_number_config"
-    _add_login_flow(mock_server, post_login_location=nag_url)
-    mock_server.add_rule("GET", "/auth/required-action", status=200, html="<html>no form</html>", once=True)
-
-    s = Session("testuser", "secret", base_url=mock_server.base_url)
-    with pytest.raises(AuthenticationError, match="Didn't find mobile phone number entry"):
-        s._perform_login()
-
-    _add_login_flow(mock_server, post_login_location=nag_url)
-    mock_server.add_rule("GET", "/auth/required-action", status=200, html='<form action="/other"></form>', once=True)
-    with pytest.raises(AuthenticationError, match="Unexpected mobile phone number entry URL"):
+    with pytest.raises(AuthenticationError, match="requires configuring 2FA"):
         s._perform_login()
 
 

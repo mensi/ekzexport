@@ -1,6 +1,6 @@
 # ekzexport
 
-This is an exporter for EKZ data provided on the http://my.ekz.ch customer portal
+This is an exporter for EKZ data provided on the https://my.ekz.ch customer portal
 written in Python. It uses your credentials to login and then calls the EKZ API
 the website uses to directly export the data. Data can be synced either to a CSV 
 file or InfluxDB.
@@ -46,26 +46,47 @@ To authenticate, you can either put your credentials into a JSON file
 }
 ```
 
-If you're using a TOTP token via an authenticator app, you can create a dedicated token to use.
-Click on the "can't scan QR code" link to get the code to manually enter and put it in the
-JSON file so it looks similar to this:
-
-```json
-{
-  "user": "myusername",
-  "password": "mypassword",
-  "otp": "AAAA BBBB CCCC DDDD EEEE FFFF GGGG HHHH"
-}
-```
-
-Instead of the JSON config file, you can also use the `--user` and `--password` (and `--otp`) 
-CLI options directly. The following examples use a JSON file.
-
 > [!IMPORTANT]
-> If you have enabled SMS as a second factor authentication,
-> myEKZ will send you a code each time you run ekzexport. While you can enter it each time,
-> it is more convenient to disable SMS authentication in the account settings or use a TOTP
-> authenticator app.
+> myEKZ now requires second-factor authentication (either SMS or a TOTP authenticator app).
+> If you use SMS, myEKZ will send you a code on every run of `ekzexport` (requiring interactive
+> entry). For unattended or periodic exports, setting up a TOTP authenticator app is strongly
+> recommended.
+
+### Setting up TOTP Authentication
+
+1. Log in at https://my.ekz.ch in your browser.
+2. Open the dropdown with your email address in the top-right corner and select
+   **"Passwort und 2FA verwalten"**.
+3. Under **"Zwei-Faktor-Authentifizierung"**, click **"Authenticator-Anwendung einrichten"**.
+4. On the next page, click **"Sie können den QR-Code nicht scannen?"** and copy the 8×4 character
+   secret code.
+5. Put your credentials and that secret code into `ekzexport.json` (in your home directory or
+   current working directory):
+
+   ```json
+   {
+     "user": "myusername",
+     "password": "mypassword",
+     "otp": "AAAA BBBB CCCC DDDD EEEE FFFF GGGG HHHH"
+   }
+   ```
+
+6. Confirm the setup on myEKZ by entering a 6-digit TOTP code — either by also adding the secret
+   to a TOTP authenticator app on your phone, or directly by running:
+
+   ```console
+   $ ekzexport totp
+   ```
+
+   If your username and password are already in `ekzexport.json`, you can also pass the secret
+   via `--otp` without saving it to the file first:
+
+   ```console
+   $ ekzexport --otp "AAAA BBBB CCCC DDDD EEEE FFFF GGGG HHHH" totp
+   ```
+
+Instead of the JSON config file, you can also use the `--user`, `--password`, and `--otp`
+CLI options directly. The following examples use a JSON file.
 
 First, list your contracts to find the installation ID of interest:
 

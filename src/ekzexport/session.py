@@ -140,34 +140,17 @@ class Session:
         )
         r.raise_for_status()
 
-        # There are a few options what can happen at this point:
-        # - If 2FA is enabled, we will have been redirected to a page which will ask for the second factor
-        # - If 2FA is disabled, every once in a while myEKZ will ask for our mobile number on:
-        #   https://login.ekz.ch/auth/realms/myEKZ/login-actions/required-action?
-        #     execution=ensu_mobile_number_config&client_id=cos-myekz-webapp&tab_id=<alnum>
-        #   To skip, mobile_number=&cancel=Sp%C3%A4ter+einrichten is POSTed to
-        #   https://login.ekz.ch/auth/realms/myEKZ/login-actions/required-action?
-        #     session_code=<alnum>&execution=ensu_mobile_number_config&client_id=cos-myekz-webapp&tab_id=<alnum>
+        # After submitting credentials, myEKZ may require configuring or completing 2FA
+        # before redirecting back to /nutzerdaten/.
         target_url = f"{self._base_url}/nutzerdaten/"
         if r.url != target_url:
             logger.debug("Login step landed at %s (status=%s)", r.url, r.status_code)
 
         if "ensu_mobile_number_config" in r.url:
-            # Just get the form action and submit the cancellation to skip...
-            soup = BeautifulSoup(r.text, "html.parser")
-            mobileform = soup.select("form")
-            if not mobileform:
-                raise AuthenticationError("Didn't find mobile phone number entry on: " + r.url)
-            mobileurl = urljoin(r.url, _get_form_action(mobileform[0]))
-            if "ensu_mobile_number_config" not in mobileurl:
-                raise AuthenticationError("Unexpected mobile phone number entry URL: " + mobileurl)
-            logger.debug("Skipping mobile number config via POST to %s", mobileurl)
-            r = self._session.post(
-                mobileurl,
-                data={"mobile_number": "", "cancel": "Später einrichten"},
-                timeout=self._timeout,
+            raise AuthenticationError(
+                "myEKZ requires configuring 2FA (mobile number or authenticator app). "
+                "Please log in via a browser to set up 2FA (TOTP is recommended for ekzexport)."
             )
-            r.raise_for_status()
 
         elif "auth/realms/myEKZ/login-actions/authenticate" in r.url:
             # If we did not get redirected away now, we're being asked for
@@ -196,6 +179,12 @@ class Session:
             else:
                 logger.debug("Unhandled auth page forms at %s: %s", r.url, _summarize_forms(r.text))
                 raise AuthenticationError("myEKZ auth expects something we can't handle.")
+
+        if "ensu_mobile_number_config" in r.url:
+            raise AuthenticationError(
+                "myEKZ requires configuring 2FA (mobile number or authenticator app). "
+                "Please log in via a browser to set up 2FA (TOTP is recommended for ekzexport)."
+            )
 
         # Finally, if we're successfully logged in, we should be back at the original URL we requested
         if r.url != target_url:
