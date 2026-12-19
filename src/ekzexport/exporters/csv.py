@@ -1,22 +1,21 @@
-import itertools
 import os.path
-from datetime import datetime
-from typing import TypedDict
 
 import click
 
 from ..session import Session
-from ..timeutil import ZRH_TZ, convert_zrh_datetime_sequence, format_api_date, parse_api_timestamp
-from ..util import DataSelection, DayRange, DayRangeSet, Installation, pass_data, pass_installation, pass_session
+from ..timeutil import ZRH_TZ, convert_zrh_datetime_sequence
+from ..util import DataSelection, Installation, pass_data, pass_installation, pass_session
+from .common import (
+    Datapoint,
+    compute_missing_ranges,
+    extract_valid_datapoints,
+    iter_consumption_weeks,
+    merge_datapoints,
+    select_weeks_to_fetch,
+)
 
 SEP = "sep=;"
 HEADER = "Zeitraum;HT [kWh];NT [kWh]"
-
-
-class Datapoint(TypedDict):
-    time: datetime
-    ht: float | None
-    nt: float | None
 
 
 def read_csv(filename: str) -> list[Datapoint]:
@@ -55,14 +54,6 @@ def write_csv(filename: str, data: list[Datapoint]):
             f.write(f"{time};{ht};{nt}\n")
 
 
-def merge_datapoints(existing: list[Datapoint], new: list[Datapoint]) -> list[Datapoint]:
-    """Merge new datapoints into existing ones, overwriting matching timestamps in chronological order."""
-    merged: dict[float, Datapoint] = {dp["time"].timestamp(): dp for dp in existing}
-    for dp in new:
-        merged[dp["time"].timestamp()] = dp
-    return [merged[ts] for ts in sorted(merged)]
-
-
 @click.command("csv")
 @click.option("-f", "--file", "filename", type=str, required=True)
 @pass_data
@@ -73,49 +64,26 @@ def cli(session: Session, installation: Installation, data: DataSelection, filen
 
     If the file already exists, only data for weeks not already present will be retrieved
     and added to the file."""
-    ranges_with_data = []
     datapoints = read_csv(filename)
-    current_range = None
-    for dp in datapoints:
-        day = dp["time"].date()
-        if dp["ht"] is not None or dp["nt"] is not None:
-            if current_range is None:
-                current_range = DayRange(day, day)
-            elif not current_range.append_consecutive(day):
-                ranges_with_data.append(current_range)
-                current_range = DayRange(day, day)
-    if current_range is not None:
-        ranges_with_data.append(current_range)
-
-    present_set = DayRangeSet(ranges_with_data)
-    new_datapoints: dict[int, Datapoint] = {}
-    for week in itertools.islice(data.requested_ranges.subtract(present_set).get_covering_weeks(), data.limit):
-        d = session.get_consumption_data(
-            installation.id,
-            data.data_type,
-            format_api_date(week.start),
-            format_api_date(week.end),
-        )
-        if d["seriesHt"] is not None:
-            for v in d["seriesHt"]["values"]:
-                if v["status"] == "VALID":
-                    ts = parse_api_timestamp(v["timestamp"])
-                    key = int(ts.timestamp())
-                    dp = new_datapoints.setdefault(key, {"time": ts, "ht": None, "nt": None})
-                    dp["ht"] = float(v["value"])
-        if d["seriesNt"] is not None:
-            for v in d["seriesNt"]["values"]:
-                if v["status"] == "VALID":
-                    ts = parse_api_timestamp(v["timestamp"])
-                    key = int(ts.timestamp())
-                    dp = new_datapoints.setdefault(key, {"time": ts, "ht": None, "nt": None})
-                    dp["nt"] = float(v["value"])
-        click.echo(f"Retrieved: {week.start} - {week.end}", err=True)
+    existing_timestamps = [dp["time"] for dp in datapoints if dp["ht"] is not None or dp["nt"] is not None]
+    ranges_to_fetch = compute_missing_ranges(
+        data.requested_ranges,
+        existing_timestamps,
+        data_type=data.data_type,
+        explicit_daterange=data.explicit_daterange,
+    )
+    weeks = select_weeks_to_fetch(
+        ranges_to_fetch,
+        limit=data.limit,
+        explicit_daterange=data.explicit_daterange,
+    )
+    new_datapoints: list[Datapoint] = []
+    for _week, d in iter_consumption_weeks(session, installation, data, weeks):
+        new_datapoints = merge_datapoints(new_datapoints, extract_valid_datapoints(d))
 
     if not new_datapoints:
         click.echo("No new valid datapoints found", err=True)
         return
 
-    new: list[Datapoint] = sorted(new_datapoints.values(), key=lambda x: x["time"].timestamp())
-    result = merge_datapoints(datapoints, new)
+    result = merge_datapoints(datapoints, new_datapoints)
     write_csv(filename, result)

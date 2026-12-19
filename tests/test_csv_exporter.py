@@ -117,9 +117,9 @@ def test_csv_cli_export_and_incremental_skip(
     ht_values = [
         {
             "value": 0.0 if day == 1 else float(day),
-            "timestamp": int(f"2024040{day}120000"),
+            "timestamp": 20240407214500 if day == 7 else int(f"2024040{day}120000"),
             "date": f"2024-04-0{day}",
-            "time": "12:00",
+            "time": "23:45" if day == 7 else "14:00",
             "status": "VALID",
         }
         for day in range(1, 8)
@@ -365,3 +365,114 @@ def test_csv_export_independent_of_host_timezone(
         time.tzset()
 
     assert outputs[0] == outputs[1] == outputs[2]
+
+
+def test_csv_partial_latest_day_refetched_and_explicit_range_coalesces(
+    mock_server: LoopbackServer,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setattr(
+        cli_mod,
+        "Session",
+        lambda user, password, otp="": Session(user, password, otp, base_url=mock_server.base_url),
+    )
+    mock_server.add_rule(
+        "GET",
+        "/api/portal-services/consumption-view/v1/installation-data",
+        query={"installationId": ["456"]},
+        json_data={"status": [{"property": "VERB_15MIN", "ab": "2024-04-01", "bis": "2024-04-01"}]},
+    )
+
+    csv_file = tmp_path / "partial.csv"
+    write_csv(
+        str(csv_file),
+        [
+            _dp("01.04.2024 14:00", 1.0, 2.0),  # before 23:45 ZRH -> latest day incomplete
+        ],
+    )
+
+    mock_server.add_rule(
+        "GET",
+        "/api/portal-services/consumption-view/v1/consumption-data",
+        once=True,
+        json_data={
+            "seriesHt": {
+                "values": [
+                    {
+                        "value": 1.5,
+                        "timestamp": 20240401120000,
+                        "date": "2024-04-01",
+                        "time": "14:00",
+                        "status": "VALID",
+                    },
+                    {
+                        "value": 3.0,
+                        "timestamp": 20240401214500,
+                        "date": "2024-04-01",
+                        "time": "23:45",
+                        "status": "VALID",
+                    },
+                ]
+            },
+            "seriesNt": None,  # NT is None -> must preserve existing 2.0 at 14:00!
+        },
+    )
+
+    runner = CliRunner()
+    res1 = runner.invoke(
+        cli_mod.cli,
+        ["--user", "u", "--password", "p", "installation", "456", "data", "export", "csv", "-f", str(csv_file)],
+    )
+    assert res1.exit_code == 0, res1.output
+    assert "Retrieved: 2024-04-01 - 2024-04-07" in res1.output
+    assert read_csv(str(csv_file)) == [
+        _dp("01.04.2024 14:00", 1.5, 2.0),
+        _dp("01.04.2024 23:45", 3.0, None),
+    ]
+
+    # Explicit --from/--to forces re-fetch even though day 1 now ends at 23:45
+    mock_server.add_rule(
+        "GET",
+        "/api/portal-services/consumption-view/v1/consumption-data",
+        once=True,
+        json_data={
+            "seriesHt": None,
+            "seriesNt": {
+                "values": [
+                    {
+                        "value": 4.0,
+                        "timestamp": 20240401214500,
+                        "date": "2024-04-01",
+                        "time": "23:45",
+                        "status": "VALID",
+                    },
+                ]
+            },
+        },
+    )
+    res2 = runner.invoke(
+        cli_mod.cli,
+        [
+            "--user",
+            "u",
+            "--password",
+            "p",
+            "installation",
+            "456",
+            "data",
+            "--from",
+            "2024-04-01",
+            "--to",
+            "2024-04-01",
+            "export",
+            "csv",
+            "-f",
+            str(csv_file),
+        ],
+    )
+    assert res2.exit_code == 0, res2.output
+    assert read_csv(str(csv_file)) == [
+        _dp("01.04.2024 14:00", 1.5, 2.0),
+        _dp("01.04.2024 23:45", 3.0, 4.0),
+    ]

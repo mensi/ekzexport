@@ -1,11 +1,11 @@
 import datetime
-import itertools
 
 import click
 
 from ..session import Session
-from ..timeutil import format_api_date, parse_api_timestamp
+from ..timeutil import format_api_date
 from ..util import DataSelection, DayRange, DayRangeSet, Installation, pass_data, pass_installation, pass_session
+from .common import extract_valid_datapoints, iter_consumption_weeks, select_weeks_to_fetch
 
 try:
     from influxdb_client import InfluxDBClient, Point
@@ -88,32 +88,19 @@ def cli(
             click.echo(f"Requested data until {end_str} leaves nothing to get", err=True)
             return
 
-        for week in itertools.islice(requested_range.get_covering_weeks(), data.limit):
-            d = session.get_consumption_data(
-                installation.id,
-                data.data_type,
-                format_api_date(week.start),
-                format_api_date(week.end),
-            )
+        weeks = select_weeks_to_fetch(requested_range, limit=data.limit, explicit_daterange=False)
+        for _week, d in iter_consumption_weeks(session, installation, data, weeks):
             with client.write_api() as writer:
-                if d["seriesHt"] is not None:
-                    for v in d["seriesHt"]["values"]:
-                        if v["status"] == "VALID":
-                            ts = parse_api_timestamp(v["timestamp"])
-                            value = float(v["value"])
-                            writer.write(
-                                bucket,
-                                org,
-                                Point(measurement).time(ts).field(field, value).field("niedertarif", False),
-                            )
-                if d["seriesNt"] is not None:
-                    for v in d["seriesNt"]["values"]:
-                        if v["status"] == "VALID":
-                            ts = parse_api_timestamp(v["timestamp"])
-                            value = float(v["value"])
-                            writer.write(
-                                bucket,
-                                org,
-                                Point(measurement).time(ts).field(field, value).field("niedertarif", True),
-                            )
-            click.echo(f"Retrieved: {week.start} - {week.end}", err=True)
+                for dp in extract_valid_datapoints(d):
+                    if dp["ht"] is not None:
+                        writer.write(
+                            bucket,
+                            org,
+                            Point(measurement).time(dp["time"]).field(field, dp["ht"]).field("niedertarif", False),
+                        )
+                    if dp["nt"] is not None:
+                        writer.write(
+                            bucket,
+                            org,
+                            Point(measurement).time(dp["time"]).field(field, dp["nt"]).field("niedertarif", True),
+                        )

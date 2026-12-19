@@ -5,6 +5,7 @@ import click
 from ..session import Session
 from ..timeutil import format_api_date
 from ..util import DataSelection, Installation, pass_data, pass_installation, pass_session
+from .common import iter_consumption_weeks
 
 
 @click.command("json")
@@ -29,10 +30,9 @@ def cli(
 ) -> None:
     """Export raw consumption API responses as JSON."""
     results = []
-    for week in data.requested_weeks():
+    for week, d in iter_consumption_weeks(session, installation, data, data.requested_weeks()):
         date_from = format_api_date(week.start)
         date_to = format_api_date(week.end)
-        d = session.get_consumption_data(installation.id, data.data_type, date_from, date_to)
         results.append(
             {
                 "from": date_from,
@@ -41,7 +41,6 @@ def cli(
                 "data": d,
             }
         )
-        click.echo(f"Retrieved: {week.start} - {week.end}", err=True)
 
     serialized = json.dumps(results, indent=None if compact else 2, ensure_ascii=False)
     if filename is None or filename == "-":
