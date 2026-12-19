@@ -85,6 +85,16 @@ To authenticate, you can either put your credentials into a JSON file
    $ ekzexport --otp "AAAA BBBB CCCC DDDD EEEE FFFF GGGG HHHH" totp
    ```
 
+7. Delete the SMS 2FA credential on the same **"Passwort und 2FA verwalten"** page. Because myEKZ
+   requires setting up SMS 2FA first, it stays active as a 2FA credential and myEKZ will keep
+   prompting for SMS codes even after adding a TOTP authenticator app until you remove it.
+
+   > [!NOTE]
+   > Removing the SMS 2FA credential pops up a scary-sounding confirmation dialog:
+   > **"Zugangsdaten deaktivieren — Möchten Sie ihre Zugangsdaten deaktivieren?"** with a
+   > **"Löschung bestätigen"** button. This is a misleading translation of *"deactivate credential"*
+   > and only removes that SMS 2FA method, **not** your myEKZ login or account.
+
 Instead of the JSON config file, you can also use the `--user`, `--password`, and `--otp`
 CLI options directly. The following examples use a JSON file.
 
