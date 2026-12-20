@@ -1,3 +1,3 @@
-from . import csv, influxdb, json, sql
+from . import csv, influxdb, json, sql, victoriametrics
 
-ALL_EXPORT_COMMANDS = [influxdb.cli, csv.cli, json.cli, sql.cli]
+ALL_EXPORT_COMMANDS = [influxdb.cli, csv.cli, json.cli, sql.cli, victoriametrics.cli]

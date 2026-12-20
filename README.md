@@ -3,7 +3,7 @@
 This is an exporter for EKZ data provided on the https://my.ekz.ch customer portal
 written in Python. It uses your credentials to login and then calls the EKZ API
 the website uses to directly export the data. Data can be synced to a CSV file,
-InfluxDB, JSON, or a SQL database via SQLAlchemy.
+InfluxDB, JSON, a SQL database via SQLAlchemy, or VictoriaMetrics.
 
 ## Installing
 
@@ -169,6 +169,7 @@ But the more interesting use-case is to export data. Available exporters are:
  - `influxdb` to sync data to an InfluxDB 2.x server
  - `json` to export raw API responses as JSON (to stdout or a file)
  - `sql` to sync data to any SQLAlchemy-supported SQL database
+ - `victoriametrics` to sync data to VictoriaMetrics (no optional extra required)
 
 The CLI's help command will provide further detail on the exporter-specific
 options, for example:
@@ -185,6 +186,19 @@ database credentials on the command line, you can set `EKZEXPORT_SQL_URL`:
 $ export EKZEXPORT_SQL_URL="sqlite:///ekz.db"
 $ ekzexport installation 456 data export sql --create-table
 ```
+
+For the `victoriametrics` exporter, tariff is stored in the `niedertarif` label (`"false"`
+for HT, `"true"` for NT) to match InfluxDB. Custom labels can be attached with repeatable
+`-L/--label KEY=VALUE` options, and connection details can be passed via environment variables:
+
+```console
+$ export EKZEXPORT_VM_URL="http://localhost:8428"
+$ ekzexport installation 456 data export victoriametrics -L location=home
+```
+
+For single-node VictoriaMetrics, `--url` (`EKZEXPORT_VM_URL`) is all you need. The optional
+`--query-url` (`EKZEXPORT_VM_QUERY_URL`) defaults to `--url` and is only needed for cluster
+setups with separate `vminsert` and `vmselect` endpoints.
 
 ## Running Exports Periodically
 
